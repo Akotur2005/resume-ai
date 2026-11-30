@@ -19,6 +19,11 @@ export const api = {
   createResume: (title, data) => request("/api/resumes", json("POST", { title, data })),
   updateResume: (id, title, data) => request(`/api/resumes/${id}`, json("PUT", { title, data })),
   deleteResume: (id) => request(`/api/resumes/${id}`, { method: "DELETE" }),
+  uploadResume: (file) => {
+    const form = new FormData();
+    form.append("resume", file);
+    return request("/api/resumes/upload", { method: "POST", body: form });
+  },
 
   improveBullet: (payload) => request("/api/resumes/ai/bullet", json("POST", payload)),
   generateSummary: (payload) => request("/api/resumes/ai/summary", json("POST", payload)),

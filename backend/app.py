@@ -33,15 +33,33 @@ app = Flask(__name__)
 # Max upload limit (e.g. 5MB)
 app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
 
-# Setup CORS to allow Vite frontend
+# Setup CORS to allow Vite frontend and Chrome Extension
 client_origin = os.getenv("CLIENT_ORIGIN", "http://localhost:5173")
-origins_list = [client_origin, "http://localhost:5173", "http://localhost:5174", r"^http:\/\/localhost:\d+$"]
+origins_list = [
+    client_origin,
+    "http://localhost:5173",
+    "http://localhost:5174",
+    r"^http:\/\/localhost:\d+$",
+    r"^http:\/\/127\.0\.0\.1:\d+$",
+    r"^chrome-extension:\/\/.*",
+    "*"
+]
 
 CORS(
     app,
-    resources={r"/api/*": {"origins": origins_list}},
-    supports_credentials=True
+    resources={
+        r"/api/*": {
+            "origins": origins_list,
+            "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+            "allow_headers": ["Content-Type", "Authorization", "X-Requested-With"]
+        }
+    }
 )
+
+@app.before_request
+def log_request_info():
+    if request.path != "/api/health":
+        print(f"[API] {request.method} {request.path} (Origin: {request.headers.get('Origin', 'None')})")
 
 # Register Blueprints
 app.register_blueprint(resumes_bp)

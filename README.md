@@ -55,26 +55,40 @@ The reviewer accepts uploaded PDF resumes and evaluates their quality and compat
 - **Schema Mapping:** Maps free-form text into strict JSON objects representing personal contact details, categorized skills, employment history, education, projects, and certifications.
 - **Form Auto-Population:** Directly feeds the parsed JSON into the React builder state, saving time during onboarding.
 
+### 4. Chrome Extension (1-Click ATS Auto-Tailor)
+- **Direct Job Site Ingestion:** Auto-detects job postings from **LinkedIn, Indeed, Greenhouse, Lever, Workday, Ashby, and Wellfound**.
+- **Real Base Resume Selector:** Queries your PostgreSQL database and auto-selects your standard/latest saved resume.
+- **In-Extension PDF Upload:** 1-click **"Upload & Save Current Resume (PDF)"** directly parses and persists your standard resume into PostgreSQL without leaving the job site.
+- **Direct PDF Download:** Automatically generates and downloads a genuine, 100% ATS-compliant `.pdf` file (`<Name>_Tailored_Resume.pdf`) straight into your browser's `Downloads` folder using ReportLab (`POST /api/resumes/export-pdf`).
+- **Strict Anti-Hallucination:** Retains candidate's real company names, job titles, employment dates, education, and credentials; only modifies accomplishment bullets and target keywords.
+- **Bracketless Metrics:** Automatically normalizes percentages and metrics without bracket placeholders (e.g., `25%` instead of `[25%]`).
+- **Zero Bot-Blocking:** Runs inside your authenticated browser session, bypassing scraping blocks and login walls.
+- **Auto-Sync to Dashboard:** The generated resume is instantly saved to your PostgreSQL database and ready for live preview at `http://localhost:5173`.
+
+### 5. Adaptive Dual-Engine PDF Extractor
+- **Multi-Layout Extraction:** Analyzes multi-column, two-column, and rotated PDF layouts with automatic ligature normalization (`fi`, `fl`) and bullet glyph conversion (`•`, `▪`, `◆` $\rightarrow$ `- `).
+- **Multimodal Vision Fallback:** If a PDF is a scanned image, flat graphic, or Canva/Figma export without selectable text, it automatically falls back to Gemini's native PDF document vision engine to parse details accurately without throwing errors.
+
 ---
 
 ## System Architecture
 
 ```
-┌────────────────────────────────────────┐
-│        React + Vite Frontend           │  Port 5173
-│  Form State, Live Preview, Diagnostics │
-└───────────────────┬────────────────────┘
-                    │ HTTP REST Requests (Proxied /api)
-┌───────────────────▼────────────────────┐
-│         Flask API (Python Backend)     │  Port 5000
-│  Routes, CORS, File Uploads, Validation│
-└─────────┬──────────────────────┬───────┘
-          │                      │
-┌─────────▼────────────┐  ┌──────▼────────────────────────────────┐
-│      PostgreSQL      │  │      LangChain Orchestration Layer    │
-│  Resumes, Reviews,   │  │  LCEL Chains, Google Gemini LLM,     │
-│  Vector Embeddings   │  │  Pydantic Structured Output Models    │
-└──────────────────────┘  └───────────────────────────────────────┘
+┌────────────────────────────────────────┐       ┌────────────────────────────────────────┐
+│        React + Vite Frontend           │       │    Chrome Extension (Auto-Tailor)      │
+│  Form State, Live Preview, Diagnostics │       │ LinkedIn, Indeed, Greenhouse Scraper   │
+└───────────────────┬────────────────────┘       └───────────────────┬────────────────────┘
+                    │ HTTP REST Requests (Proxied /api)              │ Direct REST POST
+┌───────────────────▼────────────────────────────────────────────────▼───┐
+│                          Flask API (Python Backend)                   │  Port 5000
+│     Routes, CORS, File Uploads, ReportLab PDF Engine, Validation       │
+└───────────────────┬────────────────────────────────┬──────────────────┘
+                    │                                │
+┌───────────────────▼────┐             ┌─────────────▼─────────────────────────┐
+│  PostgreSQL (pgvector) │             │     Multi-Agent Orchestration Layer   │
+│  Resumes, Reviews,     │             │  LangChain, Google Gemini,            │
+│  Vector Embeddings     │             │  5 Builder Agents + Supervisor        │
+└────────────────────────┘             └───────────────────────────────────────┘
 ```
 
 ---
@@ -85,7 +99,10 @@ The reviewer accepts uploaded PDF resumes and evaluates their quality and compat
 |---|---|---|
 | **Frontend** | React 18, Vite | Component architecture, form management, real-time live preview |
 | **Backend** | Python, Flask, Flask-CORS | REST API routing, CORS handling, multipart file uploads |
-| **Multi-Agent AI** | LangChain, LangChain Core | 4 Specialized Agents + Coordinator, Reflection & Validation Loop |
+| **PDF Engine** | ReportLab, PyPDF | 100% ATS-compliant PDF generation and multi-strategy extraction |
+| **Multi-Agent AI** | LangChain, LangChain Core | 5 Specialized Builder Agents + Reflection QA Loop |
+| **Database** | PostgreSQL 16, pgvector | Structured resume storage, review history, and semantic RAG exemplars |
+| **Extension** | Chrome Manifest V3 | 1-Click ATS tailoring directly from LinkedIn, Indeed, etc. |
 | **LLM Provider** | Google Gemini (`gemini-2.5-flash`) | Natural language reasoning, scoring, and text generation |
 | **Vector DB** | PostgreSQL (`pgvector`) | Semantic skill matching & RAG high-impact bullet exemplar retrieval |
 | **Embeddings** | `GoogleGenerativeAIEmbeddings` (`text-embedding-004`) | 768-dim embeddings for vector similarity search |
@@ -248,6 +265,15 @@ npm install
 npm.cmd run dev
 ```
 The client interface is accessible at `http://localhost:5173`.
+
+### 4. Chrome Extension Setup (1-Click Auto-Tailor)
+1. Open Google Chrome and navigate to `chrome://extensions/`.
+2. Toggle on **Developer mode** in the top right corner.
+3. Click **Load unpacked** in the top left corner.
+4. Select the `extension` folder located at `resume-ai/extension`.
+5. Navigate to any job posting on **LinkedIn, Indeed, Greenhouse, or Lever**.
+6. Click the **Resume AI** icon on your Chrome toolbar and hit **"Tailor Resume for This Job"**.
+   - The multi-agent builder will synthesize the resume and automatically save it into your PostgreSQL library!
 
 ---
 

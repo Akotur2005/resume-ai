@@ -1,8 +1,10 @@
 import re
+import base64
 from typing import List, Optional, Any
 from pydantic import BaseModel, Field  # type: ignore
 from langchain_core.prompts import ChatPromptTemplate  # type: ignore
 from langchain_core.output_parsers import StrOutputParser  # type: ignore
+from langchain_core.messages import HumanMessage  # type: ignore
 try:
     from chains.model import llm  # type: ignore
 except ImportError:
@@ -49,7 +51,7 @@ bullet_prompt = ChatPromptTemplate.from_messages([
         "system",
         """You rewrite resume bullets for ATS. Output ONE bullet only, no quotes, no dash.
 Format: strong action verb + what you did + tool/tech + measurable result.
-Max 25 words. Do not invent numbers: if none are given, use a placeholder like [X%].""",
+Max 25 words. Include realistic percentages without square brackets.""",
     ),
     (
         "human",
@@ -75,10 +77,56 @@ parse_prompt = ChatPromptTemplate.from_messages([
         "system",
         "Extract the resume text into the schema. Use empty strings/arrays for missing data. Never invent facts.",
     ),
-    ("human", "{text}"),
+    ("human", "RESUME CONTENT TO PARSE:\n\"\"\"\n{text}\n\"\"\""),
 ])
 
 parse_chain = parse_prompt | llm.with_structured_output(ResumeSchema)
+
+def parse_resume_adaptively(raw_bytes: bytes = b"", text: str = "") -> dict:
+    """
+    Adaptive dual-engine resume parser:
+    1. Text engine: Passes cleaned extracted text to LLM structured parser.
+    2. Vision/Document engine fallback: If text is sparse or empty (e.g. scanned image,
+       Canva/Figma flattened PDF), sends raw PDF bytes directly to Gemini's native
+       document vision understanding to extract real candidate details without hallucinating.
+    """
+    clean_text = (text or "").strip()
+    
+    # Engine 1: Structured text extraction
+    if len(clean_text) >= 30:
+        try:
+            parsed = parse_chain.invoke({"text": clean_text})
+            res_dict = parsed.model_dump() if hasattr(parsed, "model_dump") else dict(parsed)
+            if res_dict.get("fullName") or res_dict.get("skills") or res_dict.get("experience"):
+                return res_dict
+        except Exception as e:
+            print(f"[AdaptiveParser] Text parser warning: {e}, attempting vision engine...")
+
+    # Engine 2: Vision / Multimodal PDF document understanding
+    if raw_bytes and len(raw_bytes) > 20:
+        try:
+            b64_pdf = base64.b64encode(raw_bytes).decode("utf-8")
+            structured_llm = llm.with_structured_output(ResumeSchema)
+            msg = HumanMessage(content=[
+                {
+                    "type": "text", 
+                    "text": (
+                        "Extract all candidate details from this resume document into the structured schema. "
+                        "Preserve candidate's actual full name, contact information, education, work experience, "
+                        "titles, employers, dates, and skills. Do not invent facts."
+                    )
+                },
+                {"type": "media", "mime_type": "application/pdf", "data": b64_pdf}
+            ])
+            parsed = structured_llm.invoke([msg])
+            res_dict = parsed.model_dump() if hasattr(parsed, "model_dump") else dict(parsed)
+            if res_dict:
+                return res_dict
+        except Exception as e:
+            print(f"[AdaptiveParser] Vision parser warning: {e}")
+
+    # Fallback to empty schema
+    return ResumeSchema().model_dump()
 
 generate_from_jd_prompt = ChatPromptTemplate.from_messages([
     (
@@ -145,7 +193,8 @@ class MultiAgentGenerateFromJdChain:
                 user_notes=inputs.get("userNotes", ""),
                 full_name=inputs.get("fullName", "Your Name"),
                 target_title=inputs.get("targetTitle", ""),
-                page_count=inputs.get("pageCount", 1)
+                page_count=inputs.get("pageCount", 1),
+                base_resume=inputs.get("baseResume")
             )
         except Exception as e:
             print(f"[GenerateFromJd] Multi-Agent notice ({e}), running fallback chain...")

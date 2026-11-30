@@ -19,7 +19,35 @@ _pool = None
 def get_pool():
     global _pool
     if _pool is None:
-        _pool = ThreadedConnectionPool(minconn=1, maxconn=10, dsn=DATABASE_URL)
+        # Build candidate connection strings to handle Docker vs Local differences
+        urls_to_try = [DATABASE_URL]
+        
+        if "@postgres:" in DATABASE_URL:
+            urls_to_try.append(DATABASE_URL.replace("@postgres:", "@resume-ai-db:"))
+            urls_to_try.append(DATABASE_URL.replace("@postgres:", "@localhost:"))
+            urls_to_try.append(DATABASE_URL.replace("@postgres:", "@127.0.0.1:"))
+        elif "@resume-ai-db:" in DATABASE_URL:
+            urls_to_try.append(DATABASE_URL.replace("@resume-ai-db:", "@postgres:"))
+            urls_to_try.append(DATABASE_URL.replace("@resume-ai-db:", "@localhost:"))
+            urls_to_try.append(DATABASE_URL.replace("@resume-ai-db:", "@127.0.0.1:"))
+        elif "@localhost:" in DATABASE_URL:
+            urls_to_try.append(DATABASE_URL.replace("@localhost:", "@postgres:"))
+            urls_to_try.append(DATABASE_URL.replace("@localhost:", "@resume-ai-db:"))
+            urls_to_try.append(DATABASE_URL.replace("@localhost:", "@127.0.0.1:"))
+            
+        last_error = None
+        for dsn in urls_to_try:
+            try:
+                _pool = ThreadedConnectionPool(minconn=1, maxconn=10, dsn=dsn)
+                break
+            except Exception as e:
+                last_error = e
+                
+        if _pool is None:
+            if last_error:
+                raise last_error
+            raise RuntimeError("Could not establish connection to PostgreSQL.")
+            
     return _pool
 
 @contextmanager

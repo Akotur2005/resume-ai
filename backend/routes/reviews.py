@@ -4,7 +4,7 @@ from psycopg2.extras import Json  # type: ignore
 from db import query
 from utils.pdf_utils import extract_text_from_pdf, resume_to_text
 from chains.review_chain import review_resume
-from chains.builder_chain import parse_chain
+from chains.builder_chain import parse_chain, parse_resume_adaptively
 
 reviews_bp = Blueprint("reviews", __name__, url_prefix="/api/reviews")
 
@@ -23,8 +23,8 @@ def upload_review():
         return jsonify({"error": "Attach a PDF as 'resume'"}), 400
         
     file = request.files["resume"]
-    filename = getattr(file, "filename", "") or ""
-    if not file or not str(filename).lower().endswith(".pdf"):
+    filename = getattr(file, "filename", None) or ""
+    if not file or not filename.lower().endswith(".pdf"):
         return jsonify({"error": "Only PDF files are supported"}), 400
         
     try:
@@ -95,19 +95,30 @@ def builder_review():
     return jsonify(response_data)
 
 # Import an uploaded PDF INTO the builder (PDF -> structured JSON via LangChain)
-@reviews_bp.route("/import", methods=["POST"])
+@reviews_bp.route("/import", methods=["POST", "OPTIONS"])
+@reviews_bp.route("/import/", methods=["POST", "OPTIONS"])
 def import_pdf():
+    if request.method == "OPTIONS":
+        return "", 204
     if "resume" not in request.files:
         return jsonify({"error": "Attach a PDF as 'resume'"}), 400
         
     file = request.files["resume"]
+    text = ""
+    raw_bytes = b""
     try:
-        text = extract_text_from_pdf(file.stream)
+        try:
+            file.seek(0)
+        except Exception:
+            pass
+        raw_bytes = file.read()
+        if not raw_bytes or len(raw_bytes) < 20:
+            return jsonify({"error": "The uploaded PDF file is empty."}), 400
+        text = extract_text_from_pdf(raw_bytes)
     except Exception as e:
-        return jsonify({"error": f"Failed to parse PDF: {str(e)}"}), 400
+        print(f"[Import] PDF text extraction notice: {e}, falling back to adaptive parsing")
         
-    parsed = parse_chain.invoke({"text": text})
-    result = parsed.model_dump() if hasattr(parsed, "model_dump") else dict(parsed)
+    result = parse_resume_adaptively(raw_bytes=raw_bytes, text=text)
     return jsonify(result)
 
 # History list

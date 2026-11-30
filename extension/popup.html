@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Resume AI - ATS Tailor</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #6366f1;
+      --primary-hover: #4f46e5;
+      --success: #10b981;
+      --accent: #8b5cf6;
+      --error: #ef4444;
+      --warning: #f59e0b;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      width: 380px;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      font-size: 13px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      font-size: 15px;
+      color: #fff;
+    }
+
+    .brand span {
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .status-badge {
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--success);
+      font-weight: 600;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+
+    .field {
+      margin-bottom: 9px;
+    }
+
+    .field:last-child {
+      margin-bottom: 0;
+    }
+
+    label {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 4px;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      background: #0b1120;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 12px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--primary);
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .row > div {
+      flex: 1;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 6px;
+      border: none;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.2s;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(99, 102, 241, 0.3);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      opacity: 0.95;
+      transform: translateY(-1px);
+    }
+
+    .btn-success {
+      background: #10b981;
+      color: #fff;
+    }
+
+    .btn-secondary {
+      background: #334155;
+      color: #f8fafc;
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-link {
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      margin-top: 8px;
+      text-decoration: underline;
+      cursor: pointer;
+      border: none;
+      text-align: center;
+      width: 100%;
+    }
+
+    .btn-link:hover {
+      color: #fff;
+    }
+
+    #statusMessage {
+      display: none;
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    .status-working {
+      display: block !important;
+      background: rgba(99, 102, 241, 0.15);
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      color: #a5b4fc;
+    }
+
+    .status-success {
+      display: block !important;
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      color: #6ee7b7;
+    }
+
+    .status-error {
+      display: block !important;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      color: #fca5a5;
+    }
+
+    .status-warning {
+      display: block !important;
+      background: rgba(245, 158, 11, 0.15);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      color: #fcd34d;
+    }
+
+    #actionButtons {
+      display: none;
+      margin-top: 10px;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .spinner {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border: 2px solid rgba(255, 255, 255, 0.3);
+      border-radius: 50%;
+      border-top-color: #fff;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand">
+      <span>Resume AI</span> ATS Tailor
+    </div>
+    <div class="status-badge" id="backendBadge">Backend Active</div>
+  </header>
+
+  <div class="card" style="background: rgba(99, 102, 241, 0.12); border-color: rgba(99, 102, 241, 0.35);">
+    <div class="field">
+      <label style="color: #a5b4fc;">📄 Current / Base Resume</label>
+      <select id="baseResumeSelect">
+        <option value="">None (Generate new career history)</option>
+      </select>
+    </div>
+    <div style="margin-top: 8px;">
+      <label for="uploadPdfInput" class="btn" style="background: rgba(255, 255, 255, 0.08); border: 1px dashed rgba(165, 180, 252, 0.5); color: #c7d2fe; font-size: 11px; padding: 7px 10px; cursor: pointer; text-align: center; border-radius: 6px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 5px;">
+        <span>📁</span> Upload & Save Current Resume (PDF)
+      </label>
+      <input type="file" id="uploadPdfInput" accept="application/pdf" style="display: none;" />
+    </div>
+    <p id="baseUploadStatus" style="display: none; font-size: 11px; margin-top: 6px;"></p>
+    <p style="font-size: 10px; color: #94a3b8; margin-top: 4px;">
+      Uploaded resumes are saved forever to your database.
+    </p>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div class="field">
+        <label>Job Title</label>
+        <input type="text" id="targetTitle" placeholder="e.g. AI / ML Engineer" />
+      </div>
+      <div class="field">
+        <label>Company</label>
+        <input type="text" id="company" placeholder="e.g. Accenture" />
+      </div>
+    </div>
+    <div class="field" style="margin-top: 8px;">
+      <label>Job Description</label>
+      <textarea id="jobDescription" rows="4" placeholder="Extracting JD from page... or paste JD here"></textarea>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div class="field">
+        <label>Your Name</label>
+        <input type="text" id="fullName" placeholder="Your Full Name" />
+      </div>
+      <div class="field">
+        <label>Format</label>
+        <select id="pageCount">
+          <option value="1">1 Page (Compact)</option>
+          <option value="2">2 Pages (Senior)</option>
+        </select>
+      </div>
+    </div>
+    <div class="field" style="margin-top: 8px;">
+      <label>Your Background / Notes (Optional)</label>
+      <textarea id="userNotes" rows="2" placeholder="e.g. 4 yrs Python, LangChain, PostgreSQL, built RAG pipelines..."></textarea>
+    </div>
+  </div>
+
+  <button class="btn btn-primary" id="tailorBtn">
+    <span id="btnIcon">⚡</span>
+    <span id="btnText">Tailor Resume for This Job</span>
+  </button>
+
+  <div id="statusMessage"></div>
+
+  <!-- Direct Download & Export Actions (No Redirection) -->
+  <div id="actionButtons">
+    <button class="btn btn-success" id="downloadPdfBtn">
+      📥 Download PDF Resume
+    </button>
+    <button class="btn btn-secondary" id="downloadDocBtn">
+      📄 Download Word (.doc)
+    </button>
+    <button class="btn btn-secondary" id="copyTextBtn">
+      📋 Copy Resume Text
+    </button>
+    <button class="btn-link" id="openAppBtn">
+      Open in Web Dashboard (localhost:5173)
+    </button>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

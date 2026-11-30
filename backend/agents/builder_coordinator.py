@@ -36,13 +36,31 @@ class MultiAgentResumeBuilder:
         user_notes: str = "",
         full_name: str = "Your Name",
         target_title: str = "",
-        page_count: int = 1
+        page_count: int = 1,
+        base_resume: Any = None
     ) -> Dict[str, Any]:
         """
         Executes collaborative multi-agent workflow to generate a complete ATS-compliant resume from a JD.
         Supports 1-page (compact / standard) and 2-page (comprehensive / senior) generation.
+        If base_resume is provided, preserves the candidate's real career history, education, and credentials,
+        tailoring bullets, skills, and summary to align with the JD.
         """
         page_count = max(1, min(3, page_count or 1))
+
+        # Format candidate's actual work experience if provided
+        base_exp_str = "(No base experience provided)"
+        if base_resume and isinstance(base_resume, dict) and base_resume.get("experience"):
+            exp_lines = []
+            for item in base_resume["experience"]:
+                c = item.get("company", "")
+                t = item.get("title", "")
+                s = item.get("start", "")
+                e = item.get("end", "")
+                loc = item.get("location", "")
+                b_list = item.get("bullets", [])
+                bullets = ("\n  * " + "\n  * ".join(b_list)) if b_list else ""
+                exp_lines.append(f"Company: {c}\nTitle: {t}\nDates: {s} - {e}\nLocation: {loc}\nCurrent Accomplishments:{bullets}")
+            base_exp_str = "\n\n".join(exp_lines)
 
         # Step 1: Query pgvector for semantic skill context
         vector_insights: Any = vector_search_skills.invoke(job_description)
@@ -72,17 +90,23 @@ class MultiAgentResumeBuilder:
             "target_pages": str(page_count),
             "skills": ", ".join(combined_skills),
             "keywords": ", ".join(domain_kws),
+            "base_experience": base_exp_str,
             "user_notes": user_notes or "(none provided)",
             "exemplars": exemplars
         })
 
         # Step 5: Agent 3 - Generate showcase projects scaled to target pages
-        proj_report: Any = project_specialist_agent.invoke({
-            "target_role": effective_role,
-            "target_pages": str(page_count),
-            "skills": ", ".join(prim_skills),
-            "tools": ", ".join(tools_fw)
-        })
+        user_projects = base_resume.get("projects", []) if (base_resume and isinstance(base_resume, dict)) else []
+        if user_projects and len(user_projects) > 0:
+            proj_items = user_projects
+        else:
+            proj_report: Any = project_specialist_agent.invoke({
+                "target_role": effective_role,
+                "target_pages": str(page_count),
+                "skills": ", ".join(prim_skills),
+                "tools": ", ".join(tools_fw)
+            })
+            proj_items = get_val(proj_report, "projects", [])
 
         # Step 6: Agent 4 - Generate Summary, Education & Certifications
         exp_list = get_val(exp_report, "experience", [])
@@ -128,17 +152,73 @@ class MultiAgentResumeBuilder:
                 bullets=refined_bullets
             ))
 
+        # If base_resume is provided, strictly anchor to candidate's real companies, titles, and dates
+        base_exp_raw = base_resume.get("experience", []) if (base_resume and isinstance(base_resume, dict)) else []
+        if base_exp_raw and len(base_exp_raw) > 0:
+            final_exp = []
+            for idx, orig_item in enumerate(base_exp_raw):
+                matching_bullets = []
+                if idx < len(refined_experience):
+                    matching_bullets = refined_experience[idx].bullets
+                if not matching_bullets:
+                    matching_bullets = orig_item.get("bullets", [])
+                
+                final_exp.append(ExperienceItem(
+                    company=orig_item.get("company", ""),
+                    title=orig_item.get("title", ""),
+                    location=orig_item.get("location", "") or "Remote",
+                    start=orig_item.get("start", ""),
+                    end=orig_item.get("end", ""),
+                    bullets=matching_bullets
+                ))
+            refined_experience = final_exp
+
+        # Clean all bracketed metrics from bullets (e.g. '[25%]' -> '25%', '[X%]' -> '25%')
+        from utils.pdf_generator import clean_bullet_text
+        for e in refined_experience:
+            e.bullets = [clean_bullet_text(b) for b in e.bullets if b]
+            
+        for p in proj_items:
+            if hasattr(p, "bullets") and p.bullets:
+                p.bullets = [clean_bullet_text(b) for b in p.bullets if b]
+            elif isinstance(p, dict) and p.get("bullets"):
+                p["bullets"] = [clean_bullet_text(b) for b in p["bullets"] if b]
+
+        # Preserve user's actual background if base resume was provided
+        real_name = full_name or "Your Name"
+        real_email = "candidate.email@example.com"
+        real_phone = "+1 (555) 019-2834"
+        real_loc = "San Francisco, CA (Open to Remote)"
+        real_links = ["linkedin.com/in/profile", "github.com/profile"]
+        real_edu = None
+        real_certs = []
+        all_skills = list(combined_skills)
+
+        if base_resume and isinstance(base_resume, dict):
+            if base_resume.get("fullName"): real_name = base_resume["fullName"]
+            if base_resume.get("email"): real_email = base_resume["email"]
+            if base_resume.get("phone"): real_phone = base_resume["phone"]
+            if base_resume.get("location"): real_loc = base_resume["location"]
+            if base_resume.get("links"): real_links = base_resume["links"]
+            if base_resume.get("education"): real_edu = base_resume["education"]
+            if base_resume.get("certifications"): real_certs = base_resume["certifications"]
+            
+            # Combine skills: candidate's real skills + target role skills
+            for s in (base_resume.get("skills") or []):
+                if s and s not in all_skills:
+                    all_skills.append(s)
+
         # Step 8: Build unified structured resume
         resume = ResumeSchema(
-            fullName=full_name or "Your Name",
-            email="candidate.email@example.com",
-            phone="+1 (555) 019-2834",
-            location="San Francisco, CA (Open to Remote)",
-            links=["linkedin.com/in/profile", "github.com/profile"],
+            fullName=real_name,
+            email=real_email,
+            phone=real_phone,
+            location=real_loc,
+            links=real_links,
             summary=get_val(summary_report, "summary", ""),
-            skills=combined_skills,
+            skills=all_skills,
             experience=refined_experience,
-            education=get_val(summary_report, "education", None) or [
+            education=real_edu or get_val(summary_report, "education", None) or [
                 EducationItem(
                     school="State University",
                     degree="Bachelor of Science in Computer Science",
@@ -147,8 +227,8 @@ class MultiAgentResumeBuilder:
                     grade="3.8 GPA"
                 )
             ],
-            projects=get_val(proj_report, "projects", []),
-            certifications=get_val(summary_report, "certifications", [])
+            projects=proj_items,
+            certifications=list(real_certs) if (base_resume and isinstance(base_resume, dict)) else (get_val(summary_report, "certifications", []) or [])
         )
 
         return resume.model_dump()

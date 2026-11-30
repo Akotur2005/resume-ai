@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { api } from "../api.js";
 import ResumePreview from "./ResumePreview.jsx";
 import ReviewResult from "./ReviewResult.jsx";
@@ -20,6 +20,10 @@ export default function JdResumeGenerator({ onEditInBuilder }) {
   const [fullName, setFullName] = useState("");
   const [userNotes, setUserNotes] = useState("");
   const [pageCount, setPageCount] = useState(1);
+  const [savedResumes, setSavedResumes] = useState([]);
+  const [baseResumeId, setBaseResumeId] = useState("");
+  const [baseResumeData, setBaseResumeData] = useState(null);
+  const [basePdfName, setBasePdfName] = useState("");
   const [generatedResume, setGeneratedResume] = useState(null);
   const [review, setReview] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -27,6 +31,41 @@ export default function JdResumeGenerator({ onEditInBuilder }) {
   const [savedId, setSavedId] = useState(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    api.listResumes().then((list) => {
+      setSavedResumes(list || []);
+      if (list && list.length > 0) {
+        setBaseResumeId((prev) => prev || list[0].id);
+      }
+    }).catch(() => {});
+  }, []);
+
+  const handleImportBasePdf = async (file) => {
+    if (!file) return;
+    try {
+      setLoading(true);
+      setError("");
+      let res;
+      try {
+        res = await api.uploadResume(file);
+      } catch {
+        const parsed = await api.importPdf(file);
+        const cleanTitle = (file.name || "Base Resume").replace(".pdf", "") + " (Base)";
+        const saved = await api.createResume(cleanTitle, parsed);
+        res = { id: saved.id, title: saved.title || cleanTitle, data: parsed };
+      }
+      setBaseResumeData(res.data);
+      setBasePdfName(res.title || file.name);
+      setBaseResumeId(res.id);
+      if (res.data?.fullName && !fullName) setFullName(res.data.fullName);
+      api.listResumes().then(setSavedResumes).catch(() => {});
+    } catch (err) {
+      setError("Failed to parse & save base PDF: " + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleQuickFill = () => {
     setJobDescription(SAMPLE_JD);
@@ -53,6 +92,8 @@ export default function JdResumeGenerator({ onEditInBuilder }) {
         fullName,
         userNotes,
         pageCount,
+        baseResumeId: baseResumeId ? parseInt(baseResumeId, 10) : undefined,
+        baseResume: baseResumeData || undefined
       });
       setGeneratedResume(data);
       setSavedId(null);
@@ -124,6 +165,48 @@ export default function JdResumeGenerator({ onEditInBuilder }) {
         </div>
 
         <form onSubmit={handleGenerate}>
+          {/* Base Resume Selection */}
+          <div style={{ background: "rgba(99, 102, 241, 0.08)", border: "1px solid rgba(99, 102, 241, 0.25)", borderRadius: "8px", padding: "12px", marginBottom: "14px" }}>
+            <label style={{ fontSize: "12px", color: "#a5b4fc", fontWeight: 600, display: "flex", alignItems: "center", gap: "6px", marginBottom: "6px" }}>
+              <span>📄</span> Base Resume (Your Real Career History)
+            </label>
+            <p className="muted" style={{ fontSize: "11px", marginBottom: "8px" }}>
+              Select an existing resume or upload your PDF so the AI adapts your <strong>real company names, job titles, and dates</strong> with the JD's keywords instead of generating placeholder jobs.
+            </p>
+            <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+              <select
+                value={baseResumeId}
+                onChange={(e) => {
+                  setBaseResumeId(e.target.value);
+                  setBaseResumeData(null);
+                  setBasePdfName("");
+                }}
+                style={{ flex: 1, minWidth: "200px" }}
+              >
+                <option value="">None (Generate completely new career history)</option>
+                {savedResumes.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    Use saved: {r.title} ({new Date(r.updated_at).toLocaleDateString()})
+                  </option>
+                ))}
+              </select>
+              <label className="btn" style={{ fontSize: "11px", padding: "6px 10px", background: "rgba(255, 255, 255, 0.05)", border: "1px solid var(--border)", cursor: "pointer", borderRadius: "6px", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                <span>📁</span> Upload Base PDF
+                <input type="file" accept="application/pdf" hidden onChange={(e) => handleImportBasePdf(e.target.files[0])} />
+              </label>
+            </div>
+            {basePdfName && (
+              <div style={{ marginTop: "6px", fontSize: "11px", color: "#10b981", display: "flex", alignItems: "center", gap: "4px" }}>
+                <span>✅</span> Loaded base PDF: <strong>{basePdfName}</strong>
+              </div>
+            )}
+            {baseResumeId && (
+              <div style={{ marginTop: "6px", fontSize: "11px", color: "#6366f1", display: "flex", alignItems: "center", gap: "4px" }}>
+                <span>📌</span> Selected saved resume ID: <strong>#{baseResumeId}</strong>
+              </div>
+            )}
+          </div>
+
           <div className="grid2">
             <div>
               <label style={{ fontSize: "12px", color: "var(--text-secondary)", fontWeight: 500 }}>Target Job Title</label>
